@@ -12,8 +12,6 @@ import { TOKEN_NAME, labelFromZplWithTokens, zplWithTokens } from "./zplTokens";
  * the ones the application fills by name: the editor adds the ones the label lacks
  * and the user can neither add, rename nor remove variables. */
 
-export const SAVE_ANSWER_TIMEOUT_MS = 30_000;
-
 /** A variable the application fills by name when it prints. */
 export interface RequiredVariable {
   name: string;
@@ -63,12 +61,11 @@ const designOf = ({ label, pages, variables, columnMapping, dataSourceRef }: Des
 });
 
 /** refused: nothing may be saved over the application's label. `delivered` is
- *  what the application last confirmed, or opened with. A failed save keeps its
- *  id, so a late confirmation of that save still lands. */
+ *  what the application last confirmed, or opened with. */
 export type EmbedSession =
   | { phase: "waiting" | "refused" }
   | { phase: "editing"; delivered: Design }
-  | { phase: "saving" | "failed"; delivered: Design; saveId: number; sent: Design; message?: string };
+  | { phase: "saving"; delivered: Design; saveId: number; sent: Design };
 
 export const useEmbedSession = create<EmbedSession>()(() => ({ phase: "waiting" }));
 
@@ -80,13 +77,29 @@ export function selectEmbedUnsaved(s: Design) {
   return "delivered" in session && DESIGN_KEYS.some((key) => session.delivered[key] !== s[key]);
 }
 
+/** Calls `listener` each time the open label starts or stops having unsaved changes. Returns the unsubscribe. */
+export function watchUnsaved(listener: (unsaved: boolean) => void) {
+  let last = selectEmbedUnsaved(useLabelStore.getState());
+  const check = () => {
+    const now = selectEmbedUnsaved(useLabelStore.getState());
+    if (now === last) return;
+    last = now;
+    listener(now);
+  };
+  const stopLabel = useLabelStore.subscribe(check);
+  const stopSession = useEmbedSession.subscribe(check);
+  return () => {
+    stopLabel();
+    stopSession();
+  };
+}
+
 export function useEmbedUnsaved() {
   const session = useEmbedSession();
   return useLabelStore((s) => "delivered" in session && DESIGN_KEYS.some((key) => session.delivered[key] !== s[key]));
 }
 
 let lastSaveId = 0;
-let unanswered: ReturnType<typeof setTimeout> | undefined;
 let saveHandler: SaveHandler | undefined;
 
 export function setSaveHandler(handler: SaveHandler | undefined) {
@@ -120,7 +133,6 @@ export function openLabel(
   useLabelStore.setState((s) => ({ variables: withRequiredVariables(s.variables, variables) }));
   // The opened label is where the session's history starts.
   useLabelStore.temporal.getState().clear();
-  clearTimeout(unanswered);
   setSession({ phase: "editing", delivered: designOf(useLabelStore.getState()) });
   return undefined;
 }
@@ -152,34 +164,36 @@ export function resizeLabel(size: LabelSize | undefined): EmbedError | undefined
 /** True when `zpl` is what the editor would hand over now. */
 export const showsZpl = (zpl: unknown) => zpl === zplOf(useLabelStore.getState());
 
-export function saveLabel() {
+/** Hands the open label to the application. Resolves once it stored the label, even unchanged, and
+ *  rejects with its reason when it could not: the application tells the user. */
+export function saveLabel(): Promise<void> {
   const session = useEmbedSession.getState();
-  if (!("delivered" in session)) return;
+  if (!("delivered" in session)) return Promise.reject(new Error("No hay una etiqueta abierta para guardar."));
   const s = useLabelStore.getState();
   const saveId = ++lastSaveId;
   setSession({ phase: "saving", delivered: session.delivered, saveId, sent: designOf(s) });
-  clearTimeout(unanswered);
-  unanswered = setTimeout(() => settleSave(saveId, false), SAVE_ANSWER_TIMEOUT_MS);
   const handler = saveHandler;
   const label: EmbedLabel = { zpl: zplOf(s) };
   // Each save keeps its own result, so a late one settles that save alone.
-  Promise.resolve()
+  return Promise.resolve()
     .then(() => {
       if (handler === undefined) throw new Error("No hay dónde guardar la etiqueta.");
       return handler(label);
     })
     .then(
       () => settleSave(saveId, true),
-      (error: unknown) => settleSave(saveId, false, error instanceof Error ? error.message : typeof error === "string" ? error : undefined),
+      (error: unknown) => {
+        settleSave(saveId, false);
+        throw error instanceof Error ? error : new Error(typeof error === "string" ? error : "La aplicación no guardó la etiqueta.");
+      },
     );
 }
 
 /** Settles that save only: an answer to an earlier one changes nothing. */
-function settleSave(saveId: number, ok: boolean, message?: string) {
+function settleSave(saveId: number, ok: boolean) {
   const session = useEmbedSession.getState();
   if (!("saveId" in session) || session.saveId !== saveId) return;
-  if (saveId === lastSaveId) clearTimeout(unanswered);
-  setSession(ok ? { phase: "editing", delivered: session.sent } : { ...session, phase: "failed", message });
+  setSession({ phase: "editing", delivered: ok ? session.sent : session.delivered });
 }
 
 const INVALID_SIZE: EmbedError = { code: "size", message: "La etiqueta necesita un ancho y un alto mayores a cero." };

@@ -14,10 +14,12 @@ import {
   openLabel,
   requireVariables,
   resizeLabel,
+  saveLabel,
   selectEmbedUnsaved,
   setSaveHandler,
   showsZpl,
   useEmbedSession,
+  watchUnsaved,
   type EmbedError,
   type LabelSize,
   type RequiredVariable,
@@ -33,10 +35,14 @@ import {
  *   theme        property  "light" (default) or "dark"
  *   saveHandler  property  (label: { zpl }) => Promise: the ZPL prints at the size and the density, each
  *                          variable a {{name}} token for the application to fill; the save
- *                          counts once it resolves; a rejection's message reaches the user, and without a
- *                          result in 30 s the editor says so and lets the user save again
+ *                          counts once it resolves and the editor waits for it as long as it takes; a
+ *                          rejection's message reaches the user
  *   unsaved      property  read only: true while the open label differs from the last stored one
+ *   save()       method    the application's own button saves: hands the label to saveHandler, even
+ *                          unchanged, and returns a promise that resolves once it stored the label or
+ *                          rejects with its reason; the editor has no save button nor notice of its own
  *   error        event     detail { code: "zpl" | "size" | "dpi" | "variables", message }
+ *   unsavedchange event    detail { unsaved }: the label started or stopped having unsaved changes
  */
 
 /** Cap on how long the first render waits for the active locale chunk. */
@@ -55,6 +61,7 @@ class ZplabEditor extends HTMLElement {
   #theme: "light" | "dark" = "light";
   #saveHandler: SaveHandler | undefined;
   #react: Root | undefined;
+  #stopWatchingUnsaved: (() => void) | undefined;
   /** Set once the label opened, a microtask after connecting: frameworks set properties after inserting the element. */
   #opened = false;
 
@@ -120,6 +127,11 @@ class ZplabEditor extends HTMLElement {
     return selectEmbedUnsaved(useLabelStore.getState());
   }
 
+  /** Hands the label to saveHandler, even unchanged. Resolves once it stored the label; rejects with its reason. */
+  save() {
+    return saveLabel();
+  }
+
   connectedCallback() {
     // Set before the element was defined, a property sits on the instance and hides the setter.
     for (const name of ["zpl", "size", "dpi", "variables", "theme", "saveHandler"] as const) {
@@ -136,6 +148,9 @@ class ZplabEditor extends HTMLElement {
     root.replaceChildren(app, popups);
     setShadowMount({ host: this, root, popups });
     setSaveHandler(this.#saveHandler);
+    this.#stopWatchingUnsaved = watchUnsaved((unsaved) =>
+      this.dispatchEvent(new CustomEvent("unsavedchange", { detail: { unsaved } })),
+    );
     this.#applyTheme();
     queueMicrotask(() => {
       if (this.#react === undefined) return;
@@ -156,6 +171,8 @@ class ZplabEditor extends HTMLElement {
     this.#react?.unmount();
     this.#react = undefined;
     this.#opened = false;
+    this.#stopWatchingUnsaved?.();
+    this.#stopWatchingUnsaved = undefined;
     setSaveHandler(undefined);
     setShadowMount(null);
   }

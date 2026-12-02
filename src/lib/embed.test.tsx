@@ -6,21 +6,21 @@ import { DndContext } from "@dnd-kit/core";
 import { getEntry } from "@zplab/core/registry";
 import type { LabelObject } from "@zplab/core/types/Group";
 import {
-  SAVE_ANSWER_TIMEOUT_MS,
   openLabel,
   requireVariables,
   resizeLabel,
   saveLabel,
+  selectEmbedUnsaved,
   setSaveHandler,
   showsZpl,
   useEmbedSession,
+  watchUnsaved,
   type EmbedLabel,
   type LabelSize,
 } from "./embed";
 import { isEditableTarget } from "./dom";
 import { useLabelStore } from "../store/labelStore";
 import { RightSidebar } from "../components/RightSidebar/RightSidebar";
-import { EmbedNotice, EmbedSaveButton } from "../components/EmbedSave";
 import { addableGroupsFor } from "../components/Palette/paletteGroups";
 import { ObjectPalette } from "../components/Palette/ObjectPalette";
 import type { LabelCanvasHandle } from "../components/Canvas/LabelCanvas";
@@ -54,10 +54,7 @@ const text = (content: string) =>
 const addText = (content: string) =>
   act(() => useLabelStore.setState((s) => ({ pages: [{ ...s.pages[0], objects: [...(s.pages[0]?.objects ?? []), text(content)] }] })));
 
-const saveOffered = () => {
-  render(<EmbedSaveButton />);
-  return !screen.getByRole("button", { name: "Guardar" }).hasAttribute("disabled");
-};
+const unsaved = () => selectEmbedUnsaved(store());
 
 /** A save the application has not answered yet. */
 interface Pending {
@@ -91,7 +88,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setSaveHandler(undefined);
-  vi.useRealTimers();
 });
 
 describe("the application opens a label", () => {
@@ -176,7 +172,7 @@ describe("the application resizes the open label", () => {
 
     expect(store().label).toMatchObject({ widthMm: 80, heightMm: 30 });
     expect(useLabelStore.temporal.getState().pastStates).toHaveLength(0);
-    expect(saveOffered()).toBe(false);
+    expect(unsaved()).toBe(false);
   });
 
   it("keeps the label as it is when the size is not valid", () => {
@@ -191,12 +187,35 @@ describe("the user saves", () => {
     openLabel(SAVED, [{ name: "customer", defaultValue: "ACME" }, { name: "lot" }], SIZE, DPI);
   });
 
-  it("only once the label changes", () => {
-    expect(saveOffered()).toBe(false);
+  it("has unsaved changes only once the label changes", () => {
+    expect(unsaved()).toBe(false);
 
     addText("«lot»");
 
-    expect(screen.getByRole("button", { name: "Guardar" }).hasAttribute("disabled")).toBe(false);
+    expect(unsaved()).toBe(true);
+  });
+
+  it("tells the application each time the label starts or stops having unsaved changes", async () => {
+    const told: boolean[] = [];
+    const stop = watchUnsaved((now) => told.push(now));
+
+    addText("«lot»");
+    const saving = saveLabel();
+    await settled();
+    received(0).store();
+    await saving;
+    stop();
+
+    expect(told).toEqual([true, false]);
+  });
+
+  it("hands the application an unchanged label too, when the application saves it", async () => {
+    const saving = saveLabel();
+    await settled();
+    received(0).store();
+
+    await expect(saving).resolves.toBeUndefined();
+    expect(pending).toHaveLength(1);
   });
 
   describe("a changed label", () => {
@@ -229,18 +248,17 @@ describe("the user saves", () => {
       await settled();
 
       expect(useEmbedSession.getState().phase).toBe("editing");
-      expect(saveOffered()).toBe(false);
+      expect(unsaved()).toBe(false);
     });
 
-    it("keeps the changes pending and says why when the application could not store it", async () => {
-      saveLabel();
+    it("keeps the changes pending and answers with the application's reason when it could not store it", async () => {
+      const saving = saveLabel();
       await settled();
       received(0).fail(new Error("backend down"));
-      await settled();
 
-      render(<EmbedNotice />);
-      expect(screen.getByText("La aplicación no confirmó el guardado. backend down")).toBeTruthy();
-      expect(saveOffered()).toBe(true);
+      await expect(saving).rejects.toThrow("backend down");
+      expect(useEmbedSession.getState().phase).toBe("editing");
+      expect(unsaved()).toBe(true);
     });
 
     it("lets a late result of an earlier save change nothing", async () => {
@@ -253,20 +271,6 @@ describe("the user saves", () => {
       await settled();
 
       expect(useEmbedSession.getState().phase).toBe("saving");
-      expect(saveOffered()).toBe(false);
-    });
-
-    it("stops waiting after a while, and still takes that save's late result", async () => {
-      vi.useFakeTimers();
-      saveLabel();
-      await settled();
-
-      await act(() => vi.advanceTimersByTimeAsync(SAVE_ANSWER_TIMEOUT_MS));
-      expect(useEmbedSession.getState().phase).toBe("failed");
-
-      received(0).store();
-      await settled();
-      expect(saveOffered()).toBe(false);
     });
   });
 });

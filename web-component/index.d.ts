@@ -26,6 +26,8 @@ export interface ZplabError {
 /** The editor's own events. Not an extension of HTMLElementEventMap, whose `error` is an ErrorEvent. */
 export interface ZplabEditorEventMap {
   error: CustomEvent<ZplabError>;
+  /** The label started or stopped having unsaved changes. */
+  unsavedchange: CustomEvent<{ unsaved: boolean }>;
 }
 
 export interface ZplabEditorElement extends HTMLElement {
@@ -42,12 +44,15 @@ export interface ZplabEditorElement extends HTMLElement {
   /** The variables the application fills by name. */
   variables: readonly ZplabVariable[] | null | undefined;
   theme: "light" | "dark" | null | undefined;
-  /** Stores the label. The save counts once the result resolves; a rejection's message
-   *  (an Error's or a string) reaches the user, and without a result in 30 s the editor
-   *  says so and lets the user save again. */
+  /** Stores the label. The save counts once the result resolves, and the editor waits for it
+   *  as long as it takes: the application may ask the user something before storing. */
   saveHandler: ((label: ZplabLabel) => unknown) | null | undefined;
   /** True while the open label differs from the last stored one. */
   readonly unsaved: boolean;
+  /** The application's own button saves: hands the label to saveHandler, even unchanged. Resolves once
+   *  it stored the label and rejects with its reason, an Error, for the application to tell the user.
+   *  The editor has no save button nor notice of its own. */
+  save(): Promise<void>;
   addEventListener<K extends keyof ZplabEditorEventMap>(type: K, listener: (this: ZplabEditorElement, event: ZplabEditorEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions): void;
   addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, event: HTMLElementEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions): void;
   addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;

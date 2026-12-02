@@ -68,7 +68,7 @@ import { useZplImportExport } from "../hooks/useZplImportExport";
 import { useOutputPanel, OUTPUT_DEFAULT_H } from "../hooks/useOutputPanel";
 import { useCollapsiblePanel } from "../hooks/useCollapsiblePanel";
 import { PaneToggle } from "./ui/PaneToggle";
-import { EmbedSaveButton, EmbedNotice } from "./EmbedSave";
+import { EmbedUnloadGuard } from "./EmbedSave";
 import { themeHolder } from "../lib/dom";
 
 /** Icons per menu item id, shared by both surfaces: the DOM dropdown renders
@@ -249,11 +249,12 @@ export function AppShell() {
           icons={MENU_ICONS}
         />
       )}
-      {/* Header: web only; the desktop build has no header row. */}
-      {!isDesktopShell && (
+      {/* Header: web only; the desktop build has no header row. Embedded, the application
+          names the label and saves it from its own button, and the format panel shows its size. */}
+      {isEmbedded && <EmbedUnloadGuard />}
+      {!isDesktopShell && !isEmbedded && (
         <header className="h-11 shrink-0 flex items-center justify-between px-4 border-b border-border bg-surface-2">
-          {/* Embedded, the application names the label and the format panel shows its size. */}
-          {isEmbedded ? <div /> : <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <button
               onClick={() => selectObject(null)}
               className="text-accent font-semibold tracking-tight text-sm hover:opacity-75 transition-opacity"
@@ -264,13 +265,9 @@ export function AppShell() {
             <span className="font-mono text-xs text-muted">
               {mmToUnit(label.widthMm, unit)} × {mmToUnit(label.heightMm, unit)} {unit} · {label.dpmm} dpmm
             </span>
-          </div>}
+          </div>
 
           <div className="flex items-center gap-1">
-            {isEmbedded ? (
-              <EmbedSaveButton />
-            ) : (
-              <>
                 <div className="w-px h-4 bg-border mx-1" />
 
                 <Tooltip content={`${t.app.undo} (${kbd('Z')})`}>
@@ -360,8 +357,6 @@ export function AppShell() {
                     </div>
                   ))}
                 </DropdownMenu>
-              </>
-            )}
           </div>
         </header>
       )}
@@ -388,7 +383,6 @@ export function AppShell() {
       )}
 
       {/* Notices */}
-      {isEmbedded && <EmbedNotice />}
       {(appUpdate.phase === "available" || appUpdate.phase === "installing" || appUpdate.phase === "installed" || appUpdate.phase === "error") && (
         <div className="shrink-0 flex items-center gap-3 px-4 py-2 bg-accent-dim border-b border-border font-mono text-[10px] text-text">
           <span className="flex-1">
