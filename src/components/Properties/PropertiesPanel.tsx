@@ -372,8 +372,8 @@ export function PropertiesPanel({ canvasRef }: PropertiesPanelProps) {
         </SectionCard>
 
         {/* Options: comment (^FX, leaves only), lock, include-in-export.
-            Collapsed by default since these are set rarely. */}
-        <SectionCard
+            Collapsed by default since these are set rarely. <zplab-editor> offers none of them. */}
+        {!isEmbedded && <SectionCard
           id="properties-options"
           title={t.properties.optionsSection}
           defaultOpen={false}
@@ -423,7 +423,7 @@ export function PropertiesPanel({ canvasRef }: PropertiesPanelProps) {
               <InformationCircleIcon className="w-3.5 h-3.5 text-muted/60 cursor-help shrink-0" />
             </Tooltip>
           </label>
-        </SectionCard>
+        </SectionCard>}
       </div>
     </div>
   );

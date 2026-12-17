@@ -4,7 +4,7 @@ import { useT } from "../hooks/useT";
 import { buttonCls, inputCls, labelCls } from "../components/Properties/styles";
 import { FONT_FILE_ACCEPT, getFontFamily, hasFontBytes, loadFontFile } from "@zplab/core/lib/fontCache";
 import { useFontCacheVersion } from "../hooks/useFontCacheVersion";
-import { useLabelStore } from "../store/labelStore";
+import { isEmbedded, useLabelStore } from "../store/labelStore";
 import { currentObjects, currentPageLabel } from "../store/labelStore.selectors";
 import { reverseTextHasBacking, reverseTextHasOwnBacking } from "@zplab/core/lib/reverseBacking";
 import { RotationSelect } from "../components/Properties/RotationSelect";
@@ -69,7 +69,8 @@ export const textPanel: ObjectTypeUi<TextProps> = {
 
         <SectionCard id="text-typography" title={t.properties.typographySection}>
           <SerialModeCheckbox obj={obj} onChange={onChange} />
-          <div className="flex flex-col gap-1">
+          {/* <zplab-editor> prints every text in the printer's default font: no font, path or ^FP to choose. */}
+          {!isEmbedded && <div className="flex flex-col gap-1">
             <FieldLabel cmd="^A">{t.registry.text.printerFont}</FieldLabel>
             <Select
               aria-label={t.registry.text.printerFont}
@@ -83,7 +84,7 @@ export const textPanel: ObjectTypeUi<TextProps> = {
                 })
               }
             />
-          </div>
+          </div>}
 
           <div className={`grid grid-cols-2 ${fieldGridCols}`}>
             <UnitNumberInput
@@ -142,7 +143,7 @@ export const textPanel: ObjectTypeUi<TextProps> = {
             </div>
           )}
 
-          <div className="flex flex-col gap-1">
+          {!isEmbedded && <div className="flex flex-col gap-1">
             <button
               type="button"
               className="text-[10px] text-muted hover:text-text text-left"
@@ -214,7 +215,7 @@ export const textPanel: ObjectTypeUi<TextProps> = {
                 {!isSerial && <FpSettings props={p} onChange={onChange} />}
               </div>
             )}
-          </div>
+          </div>}
         </SectionCard>
 
         {!isSerial && <TextModeSection props={p} onChange={onChange} />}

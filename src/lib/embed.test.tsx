@@ -346,6 +346,27 @@ describe("an embedded editor", () => {
     expect(screen.queryByRole("button", { name: store().translations.variables.add })).toBeNull();
   });
 
+  it("offers no options for an object: no comment, lock or leaving it out of the ZPL", () => {
+    addText("Hola");
+    act(() => useLabelStore.setState({ selectedIds: ["t1"] }));
+
+    sidebar();
+
+    expect(screen.getByText(store().translations.properties.typographySection)).toBeTruthy();
+    expect(screen.queryByText(store().translations.properties.optionsSection)).toBeNull();
+  });
+
+  it("prints every text in the printer's default font, with no font, path or direction to choose", () => {
+    addText("Hola");
+    act(() => useLabelStore.setState({ selectedIds: ["t1"] }));
+
+    sidebar();
+
+    expect(screen.getByText(store().translations.properties.typographySection)).toBeTruthy();
+    expect(screen.queryByText(store().translations.registry.text.printerFont)).toBeNull();
+    expect(screen.queryByText(store().translations.registry.text.fontAdvanced, { exact: false })).toBeNull();
+  });
+
   it("offers Code 128 and QR as its only barcodes", () => {
     const barcodes = addableGroupsFor(store().translations)
       .filter(({ key }) => key !== "text" && key !== "shape")
